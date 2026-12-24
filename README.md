@@ -1,59 +1,102 @@
 # OpenStock AI
 
-An open-source inventory and sales management starter for small businesses. Built with Next.js, React and TypeScript.
+An open-source inventory and sales management starter for small businesses. Built with Next.js, React, TypeScript, Prisma and PostgreSQL.
 
-**Current status: early preview (v0.1.0).** The current release is an early front-end preview. Product and transaction data are stored in the browser's local storage and are not yet suitable for production, multi-user use, accounting, or regulated inventory workflows.
+**Status: early preview (v0.3.0).** The browser dashboard still uses local storage. PostgreSQL schema and authenticated server API endpoints are now included as a separate backend foundation; the current browser UI is not yet connected to those endpoints. This is not production-ready and must not be used as the sole record for real business operations.
 
-## Features in this preview
+## Current preview features
 
 - Chinese-language inventory dashboard
-- Product list with search
-- Add product records
-- Stock quantity adjustment
+- Product list, search, add product and stock adjustment
+- Purchase stock-in and sales stock-out preview workflows
+- Stock movement ledger and CSV exports
 - Low-stock and out-of-stock indicators
-- Product CSV export
-- Purchase stock-in records with automatic stock increases
-- Sales stock-out records with stock availability checks
-- Stock movement ledger and transaction CSV export
-- Basic purchase/sales totals for preview reporting
 - Responsive desktop and mobile layout
-- Docker and Docker Compose starter deployment
+- PostgreSQL data model for organizations, products and stock movements
+- Server API endpoints for product records and atomic stock movements
+- Bearer-token protection for business API endpoints
+- Docker Compose setup with PostgreSQL persistent volume
 
-The dashboard starts with clearly labelled sample data. Replace it with your own records before relying on the figures.
+The dashboard starts with sample data stored in the browser. It is not synchronized with PostgreSQL yet.
+
+## Quick start with Docker
+
+1. Install Docker Engine or Docker Desktop with the Compose plugin.
+2. Copy `.env.example` to `.env`.
+3. Set a strong, unique `POSTGRES_PASSWORD` and `OPENSTOCK_API_TOKEN` in `.env`.
+4. Start the application:
+
+```bash
+docker compose up --build -d
+```
+
+5. Open http://localhost:3000.
+
+The container waits for PostgreSQL, applies Prisma migrations and creates the configured demo workspace before starting Next.js. PostgreSQL data is stored in the `openstock-db` Docker volume.
 
 ## Run locally
 
-Requirements: Node.js 22 or later and npm.
+Requirements: Node.js 22 or later and npm. A PostgreSQL server is required for database-backed endpoints.
 
 ```bash
 npm install
+cp .env.example .env
+npm run db:setup
 npm run dev
 ```
 
 Open http://localhost:3000.
 
-## Run with Docker
+## Database configuration
+
+Set these variables in `.env`:
+
+- `DATABASE_URL`: PostgreSQL connection string.
+- `OPENSTOCK_ORGANIZATION_ID`: workspace identifier used by the current single-workspace API scaffold.
+- `OPENSTOCK_ORGANIZATION_NAME`: workspace display name created by the bootstrap script.
+- `OPENSTOCK_API_TOKEN`: long random bearer token required by the product and transaction APIs.
+
+Useful commands:
 
 ```bash
-docker compose up --build
+npm run db:generate
+npm run db:migrate
+npm run db:setup
+npm run db:studio
 ```
 
-Open http://localhost:3000.
+## API preview
 
-## Data and security notes
+Business endpoints require an HTTP header:
 
-- Product records are currently stored in the browser's local storage on the device and browser where they were entered.
-- Clearing browser data can delete those records. Export your CSV regularly.
-- There is no authentication, server database, audit log, or cloud backup in this preview.
-- Do not store sensitive customer, employee, or financial information in this prototype.
-- The sample dashboard values are illustrative, not real business data.
+```
+Authorization: Bearer YOUR_OPENSTOCK_API_TOKEN
+```
+
+- `GET /api/health`: checks whether PostgreSQL is configured and reachable.
+- `GET /api/products`: lists active products for the configured workspace.
+- `POST /api/products`: creates a product. Required fields: `sku`, `name`; optional: `category`, `cost`, `price`, `stock`, `minStock`.
+- `GET /api/transactions`: lists up to 500 stock movements.
+- `POST /api/transactions`: records a movement. Required fields: `productId`, `type` (`PURCHASE`, `SALE`, `ADJUSTMENT_IN`, `ADJUSTMENT_OUT`), `quantity`, `unitPrice`.
+
+Stock movement creation and product stock updates occur in a database transaction. Outgoing movements reject insufficient stock. The transaction API uses serializable isolation and returns a conflict response if a concurrent update must be retried.
+
+## Important security and data limitations
+
+- The current API uses one server-configured workspace and a shared bearer token. It does not yet have individual user accounts, sessions, role-based access, or tenant membership management.
+- Do not expose the API publicly or share the bearer token. Put the app behind a trusted network or additional access control until user authentication is implemented.
+- The browser dashboard remains local-storage based and does not yet use the PostgreSQL APIs.
+- Clearing browser data can delete local preview records. Export CSV backups regularly.
+- There is no automated backup/restore procedure yet. The Docker volume is persistence, not a backup.
+- No formal accounting, tax, or regulated-inventory guarantees are provided.
+- Change all example passwords and secrets before deployment.
 
 ## Roadmap
 
-1. Add automated tests and validate the production build.
-2. Replace browser-only storage with a server-side database and immutable stock movement ledger.
-3. Add PostgreSQL persistence, migrations, authentication and role-based access.
-4. Add audit logs, backup/restore, data import validation and multi-tenant isolation.
+1. Connect the browser dashboard to the PostgreSQL APIs with safe loading and error states.
+2. Add individual user authentication, sessions, organization membership and role-based permissions.
+3. Add automated unit and integration tests, including concurrent stock update tests.
+4. Add database backup/restore, audit logs, product import validation and operational monitoring.
 5. Add reports and optional AI-assisted natural-language insights with explicit user consent.
 
 ## Contributing
