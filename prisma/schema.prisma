@@ -36,6 +36,10 @@ model Organization {
   products  Product[]
   movements StockMovement[]
   memberships Membership[]
+  suppliers Supplier[]
+  customers Customer[]
+  purchaseOrders PurchaseOrder[]
+  salesOrders SalesOrder[]
 }
 
 model User {
@@ -77,6 +81,8 @@ model Product {
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
   movements      StockMovement[]
+  purchaseLines  PurchaseOrderLine[]
+  salesLines     SalesOrderLine[]
 
   @@unique([organizationId, sku])
   @@index([organizationId, name])
