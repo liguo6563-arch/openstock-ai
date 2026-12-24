@@ -2,15 +2,15 @@
 
 An open-source inventory and sales management starter for small businesses. Built with Next.js, React, TypeScript, Prisma and PostgreSQL.
 
-**Status: early preview (v0.9.0).** The signed-in dashboard now reads products and stock movements from PostgreSQL and writes product creation, purchases, sales and stock adjustments through server APIs. This is an early preview, not production-ready accounting software.
+**Status: early preview (v0.10.0).** The signed-in dashboard now reads products and stock movements from PostgreSQL and writes product creation, purchases, sales and stock adjustments through server APIs. This is an early preview, not production-ready accounting software.
 
 ## Current preview features
 
 - Chinese-language inventory dashboard with product search, CSV exports, product editing and safe product archiving
 - Validated atomic CSV product import (up to 500 rows per batch, with duplicate SKU and row-level validation)
-- Supplier and customer directory APIs with organization isolation and role checks
+- Supplier and customer directory APIs and management screen with organization isolation and role checks
 - Database schema and migration for suppliers, customers, purchase orders and sales orders
-- Atomic purchase and sales order APIs that write order lines and stock ledger entries together
+- Atomic purchase and sales order APIs and management screen that write order lines and stock ledger entries together
 - Workspace report API for inventory valuation, sales, purchases and clearly labelled estimated gross profit
 - PostgreSQL-backed purchase stock-in, sales stock-out and stock ledger
 - Low-stock and out-of-stock indicators
@@ -22,7 +22,7 @@ An open-source inventory and sales management starter for small businesses. Buil
 - Atomic stock movement transaction with insufficient-stock checks
 - Docker Compose setup with PostgreSQL persistent volume
 
-**Important:** Core product and inventory workflows are connected to PostgreSQL. Supplier/customer directories, purchase/sales order processing and report calculations are available as backend APIs; dedicated management screens, native XLSX upload and full accounting-grade historical cost calculations are not yet complete.
+**Important:** Core product and inventory workflows are connected to PostgreSQL. Supplier/customer directories, purchase/sales order processing and report calculations are available as backend APIs; native XLSX upload, multi-line order entry, partner editing/archiving and full accounting-grade historical cost calculations are not yet complete.
 
 ## Quick start with Docker
 
@@ -76,6 +76,8 @@ The browser session is an HTTP-only cookie. Endpoints:
 - `GET/POST /api/suppliers`: list or create supplier records.
 - `GET/POST /api/customers`: list or create customer records.
 - `GET/POST /api/purchase-orders`: list or create completed purchase orders; creation posts stock receipts and ledger entries atomically.
+- `/partners`: supplier and customer directory screen.
+- `/orders`: purchase and sales order entry and history screen.
 - `GET/POST /api/sales-orders`: list or create completed sales orders; creation checks stock and posts deductions atomically.
 - `GET /api/reports`: workspace inventory and operating summary; accepts optional `from` and `to` date parameters.
 - `GET /api/transactions`: list up to 500 stock movements.
