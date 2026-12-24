@@ -2,11 +2,14 @@
 
 An open-source inventory and sales management starter for small businesses. Built with Next.js, React, TypeScript, Prisma and PostgreSQL.
 
-**Status: early preview (v0.7.0).** The signed-in dashboard now reads products and stock movements from PostgreSQL and writes product creation, purchases, sales and stock adjustments through server APIs. This is an early preview, not production-ready accounting software.
+**Status: early preview (v0.8.0).** The signed-in dashboard now reads products and stock movements from PostgreSQL and writes product creation, purchases, sales and stock adjustments through server APIs. This is an early preview, not production-ready accounting software.
 
 ## Current preview features
 
 - Chinese-language inventory dashboard with product search, CSV exports, product editing and safe product archiving
+- Validated atomic CSV product import (up to 500 rows per batch, with duplicate SKU and row-level validation)
+- Supplier and customer directory APIs with organization isolation and role checks
+- Database schema and migration for suppliers, customers, purchase orders and sales orders
 - PostgreSQL-backed purchase stock-in, sales stock-out and stock ledger
 - Low-stock and out-of-stock indicators
 - PostgreSQL data model for organizations, users, memberships, products and stock movements
@@ -17,7 +20,7 @@ An open-source inventory and sales management starter for small businesses. Buil
 - Atomic stock movement transaction with insufficient-stock checks
 - Docker Compose setup with PostgreSQL persistent volume
 
-**Important:** Core product and inventory workflows are connected to PostgreSQL. Some capabilities such as CSV import, invitations and full account administration remain on the roadmap.
+**Important:** Core product and inventory workflows are connected to PostgreSQL. The supplier/customer APIs and order schema are available as backend foundations; dedicated management screens and end-to-end order lifecycle UI are not yet complete. XLSX upload, invitations and full account administration remain on the roadmap.
 
 ## Quick start with Docker
 
@@ -67,6 +70,9 @@ The browser session is an HTTP-only cookie. Endpoints:
 - `GET /api/auth/me`: current user and workspace session.
 - `GET /api/products`: list active products for the signed-in workspace.
 - `POST /api/products`: create a product (OWNER, ADMIN and STAFF).
+- `POST /api/products/import`: validate and atomically import up to 500 CSV product rows.
+- `GET/POST /api/suppliers`: list or create supplier records.
+- `GET/POST /api/customers`: list or create customer records.
 - `GET /api/transactions`: list up to 500 stock movements.
 - `POST /api/transactions`: record PURCHASE, SALE, ADJUSTMENT_IN or ADJUSTMENT_OUT movements (OWNER, ADMIN and STAFF).
 
