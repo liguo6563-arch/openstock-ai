@@ -36,6 +36,8 @@ export async function POST(request: NextRequest) {
     if (lines.some((line: any) => !line.productId || !Number.isSafeInteger(line.quantity) || line.quantity < 1 ||
       !Number.isFinite(line.unitPrice) || line.unitPrice < 0))
       return NextResponse.json({error:"商品、数量或单价格式无效。"},{status:400});
+    if (new Set(lines.map((line: any) => line.productId)).size !== lines.length)
+      return NextResponse.json({error:"同一订单中不能重复添加同一商品，请合并数量。"},{status:400});
     const orderNo = "PO-" + new Date().toISOString().replace(/[-:TZ.]/g,"").slice(0,14) + "-" + crypto.randomUUID().slice(0,8).toUpperCase();
     const order = await prisma.$transaction(async tx => {
       if (partyId) {
