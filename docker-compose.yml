@@ -1,0 +1,7 @@
+services:
+  openstock:
+    build: .
+    container_name: openstock-ai
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
