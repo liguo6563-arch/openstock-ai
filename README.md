@@ -2,12 +2,12 @@
 
 An open-source inventory and sales management starter for small businesses. Built with Next.js, React, TypeScript, Prisma and PostgreSQL.
 
-**Status: early preview (v0.4.0).** The dashboard still stores business records in browser local storage. PostgreSQL APIs, an initial owner login flow and organization membership roles are now scaffolded, but the dashboard is not yet synchronized with the database. This is not production-ready and must not be used as the sole record for real business operations.
+**Status: early preview (v0.5.0).** The signed-in dashboard now reads products and stock movements from PostgreSQL and writes product creation, purchases, sales and stock adjustments through server APIs. This is an early preview, not production-ready accounting software.
 
 ## Current preview features
 
 - Chinese-language inventory dashboard with product search and CSV exports
-- Purchase stock-in, sales stock-out preview workflows and stock ledger
+- PostgreSQL-backed purchase stock-in, sales stock-out and stock ledger
 - Low-stock and out-of-stock indicators
 - PostgreSQL data model for organizations, users, memberships, products and stock movements
 - Email/password login using bcrypt password hashes
@@ -17,7 +17,7 @@ An open-source inventory and sales management starter for small businesses. Buil
 - Atomic stock movement transaction with insufficient-stock checks
 - Docker Compose setup with PostgreSQL persistent volume
 
-**Important:** Login currently protects dashboard access and server APIs, but the dashboard's product and transaction data still use local storage. Do not mistake this for a completed cloud-synced application.
+**Important:** Core product and inventory workflows are connected to PostgreSQL. Some capabilities such as editing/archiving products, CSV import, invitations and full account administration remain on the roadmap.
 
 ## Quick start with Docker
 
@@ -76,7 +76,7 @@ The API derives the organization from the signed session, not from a client-supp
 
 - The first release supports one workspace membership per login session; workspace switching and invitations are not implemented.
 - Public self-registration, password reset, MFA, login rate limiting and detailed audit logs are not implemented.
-- The current UI still uses local storage and has not yet been wired to the PostgreSQL APIs.
+- The dashboard's primary product and stock movement workflows use PostgreSQL. Browser local storage is not used as the source of truth.
 - Docker volume persistence is not a backup. Configure external, tested backups before storing important records.
 - Do not expose a public production deployment until rate limiting, CSRF/origin controls, monitoring, backup/restore and security review are completed.
 - No formal accounting, tax, or regulated-inventory guarantees are provided.
