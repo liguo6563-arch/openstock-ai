@@ -1,0 +1,63 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MovementType {
+  PURCHASE
+  SALE
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+}
+
+model Organization {
+  id        String          @id @default(cuid())
+  name      String
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  products  Product[]
+  movements StockMovement[]
+}
+
+model Product {
+  id             String          @id @default(cuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sku            String
+  name           String
+  category       String          @default("其他")
+  cost           Decimal         @default(0) @db.Decimal(12, 2)
+  price          Decimal         @default(0) @db.Decimal(12, 2)
+  stock          Int             @default(0)
+  minStock       Int             @default(0)
+  active         Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  movements      StockMovement[]
+
+  @@unique([organizationId, sku])
+  @@index([organizationId, name])
+}
+
+model StockMovement {
+  id             String         @id @default(cuid())
+  organizationId String
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  productId      String
+  product        Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  type           MovementType
+  quantity       Int
+  unitPrice      Decimal        @db.Decimal(12, 2)
+  amount         Decimal        @db.Decimal(14, 2)
+  stockBefore    Int
+  stockAfter     Int
+  note           String?
+  createdAt      DateTime       @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([productId, createdAt])
+}
