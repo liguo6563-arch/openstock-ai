@@ -22,7 +22,10 @@ services:
       DATABASE_URL: postgresql://openstock:${POSTGRES_PASSWORD:-change-this-password}@db:5432/openstock?schema=public
       OPENSTOCK_ORGANIZATION_ID: ${OPENSTOCK_ORGANIZATION_ID:-local-demo}
       OPENSTOCK_ORGANIZATION_NAME: ${OPENSTOCK_ORGANIZATION_NAME:-OpenStock Demo Workspace}
-      OPENSTOCK_API_TOKEN: ${OPENSTOCK_API_TOKEN:?Set OPENSTOCK_API_TOKEN in your environment}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL in .env}
+      ADMIN_NAME: ${ADMIN_NAME:-Workspace Owner}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
     ports:
       - "3000:3000"
     depends_on:
