@@ -1,14 +1,15 @@
 import { MovementType, Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { hasValidApiToken } from "@/lib/api-auth";
+import { getSession } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  if (!hasValidApiToken(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const orgId = process.env.OPENSTOCK_ORGANIZATION_ID;
+  const session = await getSession(request);
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const orgId = session.organizationId;
   if (!process.env.DATABASE_URL || !orgId) {
     return NextResponse.json({ error: "Database is not configured. Set DATABASE_URL and OPENSTOCK_ORGANIZATION_ID." }, { status: 503 });
   }
@@ -26,8 +27,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!hasValidApiToken(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const orgId = process.env.OPENSTOCK_ORGANIZATION_ID;
+  const session = await getSession(request);
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role === "VIEWER") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const orgId = session.organizationId;
   if (!process.env.DATABASE_URL || !orgId) {
     return NextResponse.json({ error: "Database is not configured. Set DATABASE_URL and OPENSTOCK_ORGANIZATION_ID." }, { status: 503 });
   }
