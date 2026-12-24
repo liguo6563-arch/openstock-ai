@@ -31,8 +31,10 @@ const navItems = [
 ];
 
 const money = (n: number) => "¥" + n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const mapProduct = (p: any): Product => ({ id: String(p.id), sku: p.sku, name: p.name, category: p.category, cost: Number(p.cost), price: Number(p.price), stock: p.stock, minStock: p.minStock });
-const mapMovement = (m: any): Transaction => ({ id: String(m.id), kind: m.type === "PURCHASE" || m.type === "ADJUSTMENT_IN" ? "采购入库" : "销售出库", date: new Date(m.createdAt).toLocaleString("zh-CN", { hour12: false }), sku: m.product?.sku ?? "", productName: m.product?.name ?? "", quantity: m.quantity, unitPrice: Number(m.unitPrice), amount: Number(m.amount) });
+type ProductApiRecord = { id: string; sku: string; name: string; category: string; cost: string | number; price: string | number; stock: number; minStock: number };
+type MovementApiRecord = { id: string; type: string; createdAt: string | Date; quantity: number; unitPrice: string | number; amount: string | number; product?: { sku: string; name: string } | null };
+const mapProduct = (p: ProductApiRecord): Product => ({ id: String(p.id), sku: p.sku, name: p.name, category: p.category, cost: Number(p.cost), price: Number(p.price), stock: p.stock, minStock: p.minStock });
+const mapMovement = (m: MovementApiRecord): Transaction => ({ id: String(m.id), kind: m.type === "PURCHASE" || m.type === "ADJUSTMENT_IN" ? "采购入库" : "销售出库", date: new Date(m.createdAt).toLocaleString("zh-CN", { hour12: false }), sku: m.product?.sku ?? "", productName: m.product?.name ?? "", quantity: m.quantity, unitPrice: Number(m.unitPrice), amount: Number(m.amount) });
 
 export default function Home() {
   const [products, setProducts] = useState<Product[]>([]);
