@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/session";
 
@@ -48,8 +49,27 @@ export async function POST(request: NextRequest) {
         ![stock, minStock].every(v => Number.isSafeInteger(v) && v >= 0)) {
       return NextResponse.json({ error: "Prices must be non-negative numbers and stock values must be non-negative integers." }, { status: 400 });
     }
-    const product = await prisma.product.create({
-      data: { organizationId: orgId, sku, name, category, cost, price, stock, minStock }
+    const product = await prisma.$transaction(async tx => {
+      const created = await tx.product.create({
+        data: { organizationId: orgId, sku, name, category, cost, price, stock: 0, minStock }
+      });
+      if (stock > 0) {
+        await tx.stockMovement.create({
+          data: {
+            organizationId: orgId,
+            productId: created.id,
+            type: "ADJUSTMENT_IN",
+            quantity: stock,
+            unitPrice: cost,
+            amount: new Prisma.Decimal(cost).mul(stock),
+            stockBefore: 0,
+            stockAfter: stock,
+            note: "商品建档初始库存"
+          }
+        });
+        return tx.product.update({ where: { id: created.id }, data: { stock } });
+      }
+      return created;
     });
     return NextResponse.json({ product }, { status: 201 });
   } catch (error) {
