@@ -2,11 +2,11 @@
 
 An open-source inventory and sales management starter for small businesses. Built with Next.js, React, TypeScript, Prisma and PostgreSQL.
 
-**Status: early preview (v0.6.0).** The signed-in dashboard now reads products and stock movements from PostgreSQL and writes product creation, purchases, sales and stock adjustments through server APIs. This is an early preview, not production-ready accounting software.
+**Status: early preview (v0.7.0).** The signed-in dashboard now reads products and stock movements from PostgreSQL and writes product creation, purchases, sales and stock adjustments through server APIs. This is an early preview, not production-ready accounting software.
 
 ## Current preview features
 
-- Chinese-language inventory dashboard with product search and CSV exports
+- Chinese-language inventory dashboard with product search, CSV exports, product editing and safe product archiving
 - PostgreSQL-backed purchase stock-in, sales stock-out and stock ledger
 - Low-stock and out-of-stock indicators
 - PostgreSQL data model for organizations, users, memberships, products and stock movements
@@ -17,7 +17,7 @@ An open-source inventory and sales management starter for small businesses. Buil
 - Atomic stock movement transaction with insufficient-stock checks
 - Docker Compose setup with PostgreSQL persistent volume
 
-**Important:** Core product and inventory workflows are connected to PostgreSQL. Some capabilities such as editing/archiving products, CSV import, invitations and full account administration remain on the roadmap.
+**Important:** Core product and inventory workflows are connected to PostgreSQL. Some capabilities such as CSV import, invitations and full account administration remain on the roadmap.
 
 ## Quick start with Docker
 
@@ -84,7 +84,7 @@ The API derives the organization from the signed session, not from a client-supp
 
 ## Roadmap
 
-1. Connect dashboard product and transaction workflows to PostgreSQL APIs.
+1. Add validated CSV import, supplier/customer records and purchase/sales order workflows.
 2. Add user invitation, password reset, rate limiting and stronger session lifecycle controls.
 3. Add automated unit/integration tests and verify concurrent inventory updates.
 4. Add backup/restore, audit history and deployment monitoring.
