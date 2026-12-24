@@ -1,0 +1,55 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  const orgId = process.env.OPENSTOCK_ORGANIZATION_ID;
+  if (!process.env.DATABASE_URL || !orgId) {
+    return NextResponse.json({ error: "Database is not configured. Set DATABASE_URL and OPENSTOCK_ORGANIZATION_ID." }, { status: 503 });
+  }
+  try {
+    const products = await prisma.product.findMany({
+      where: { organizationId: orgId, active: true },
+      orderBy: { createdAt: "desc" }
+    });
+    return NextResponse.json({ products });
+  } catch {
+    return NextResponse.json({ error: "Unable to load products." }, { status: 500 });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const orgId = process.env.OPENSTOCK_ORGANIZATION_ID;
+  if (!process.env.DATABASE_URL || !orgId) {
+    return NextResponse.json({ error: "Database is not configured. Set DATABASE_URL and OPENSTOCK_ORGANIZATION_ID." }, { status: 503 });
+  }
+  try {
+    const body = await request.json();
+    const sku = typeof body.sku === "string" ? body.sku.trim() : "";
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const category = typeof body.category === "string" ? body.category.trim() : "其他";
+    const cost = Number(body.cost ?? 0);
+    const price = Number(body.price ?? 0);
+    const stock = Number(body.stock ?? 0);
+    const minStock = Number(body.minStock ?? 0);
+
+    if (!sku || !name || sku.length > 80 || name.length > 160) {
+      return NextResponse.json({ error: "SKU and product name are required (maximum 80 and 160 characters)." }, { status: 400 });
+    }
+    if (![cost, price].every(v => Number.isFinite(v) && v >= 0) ||
+        ![stock, minStock].every(v => Number.isSafeInteger(v) && v >= 0)) {
+      return NextResponse.json({ error: "Prices must be non-negative numbers and stock values must be non-negative integers." }, { status: 400 });
+    }
+    const product = await prisma.product.create({
+      data: { organizationId: orgId, sku, name, category, cost, price, stock, minStock }
+    });
+    return NextResponse.json({ product }, { status: 201 });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+      return NextResponse.json({ error: "This SKU already exists in the organization." }, { status: 409 });
+    }
+    return NextResponse.json({ error: "Unable to create product." }, { status: 500 });
+  }
+}
