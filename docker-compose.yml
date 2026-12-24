@@ -1,7 +1,34 @@
 services:
+  db:
+    image: postgres:16-alpine
+    container_name: openstock-postgres
+    environment:
+      POSTGRES_USER: openstock
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-this-password}
+      POSTGRES_DB: openstock
+    volumes:
+      - openstock-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openstock -d openstock"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   openstock:
     build: .
     container_name: openstock-ai
+    environment:
+      DATABASE_URL: postgresql://openstock:${POSTGRES_PASSWORD:-change-this-password}@db:5432/openstock?schema=public
+      OPENSTOCK_ORGANIZATION_ID: ${OPENSTOCK_ORGANIZATION_ID:-local-demo}
+      OPENSTOCK_ORGANIZATION_NAME: ${OPENSTOCK_ORGANIZATION_NAME:-OpenStock Demo Workspace}
+      OPENSTOCK_API_TOKEN: ${OPENSTOCK_API_TOKEN:?Set OPENSTOCK_API_TOKEN in your environment}
     ports:
       - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  openstock-db:
