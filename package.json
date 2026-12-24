@@ -11,7 +11,9 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:dev": "prisma migrate dev",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "db:setup": "prisma migrate deploy && node scripts/seed.mjs",
+    "start:container": "npm run db:setup && next start"
   },
   "dependencies": {
     "@prisma/client": "^6.7.0",
