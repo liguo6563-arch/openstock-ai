@@ -48,6 +48,7 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [workspaceName, setWorkspaceName] = useState("我的工作空间");
+  const [userLabel, setUserLabel] = useState("工作空间成员");
 
   useEffect(() => {
     let cancelled = false;
@@ -67,6 +68,7 @@ export default function Home() {
           setProducts(productData.products.map(mapProduct));
           setTransactions(movementData.movements.map(mapMovement));
           setWorkspaceName(session.organization?.name || "我的工作空间");
+          setUserLabel(session.user?.name || session.user?.email || "工作空间成员");
         }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : "无法连接云端数据库。");
@@ -113,6 +115,11 @@ export default function Home() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "新增商品失败。");
       setProducts(current => [mapProduct(data.product), ...current]);
+      const movementResponse = await fetch("/api/transactions", { credentials: "same-origin", cache: "no-store" });
+      if (movementResponse.ok) {
+        const movementData = await movementResponse.json();
+        setTransactions(movementData.movements.map(mapMovement));
+      }
       setProductForm({ name: "", sku: "", category: "其他", cost: "0", price: "0", stock: "0", minStock: "10" });
       setShowProduct(false);
     } catch (e) {
@@ -207,7 +214,7 @@ export default function Home() {
         <div className="workspace"><div className="workspace-avatar">O</div><div><b>{workspaceName}</b><span>云端工作空间</span></div><ChevronDown size={15}/></div>
         <div className="nav-caption">工作台</div>
         <nav>{navItems.map(item => { const Icon = item.icon; return <button key={item.label} className={active === item.label ? "nav-item active" : "nav-item"} onClick={() => { setActive(item.label); setQuery(""); setMobileNav(false); }}><Icon size={18}/><span>{item.label}</span>{item.label === "库存管理" && lowStock + outOfStock > 0 && <i>{lowStock + outOfStock}</i>}</button>; })}</nav>
-        <div className="sidebar-bottom"><button className="nav-item"><Settings size={18}/><span>系统设置</span></button><button className="nav-item"><CircleHelp size={18}/><span>帮助中心</span></button><div className="user-card"><div className="user-avatar">L</div><div><b>项目管理员</b><span>本地演示账户</span></div><ChevronDown size={15}/></div></div>
+        <div className="sidebar-bottom"><button className="nav-item"><Settings size={18}/><span>系统设置</span></button><button className="nav-item"><CircleHelp size={18}/><span>帮助中心</span></button><div className="user-card"><div className="user-avatar">L</div><div><b>{userLabel}</b><span>已登录</span></div><ChevronDown size={15}/></div></div>
       </aside>
 
       <section className="main-area">
