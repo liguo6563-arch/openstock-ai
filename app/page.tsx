@@ -5,18 +5,17 @@ import {
   Activity, AlertTriangle, ArrowDownToLine, ArrowUpFromLine, BarChart3,
   Bell, Boxes, ChevronDown, CircleHelp, ClipboardList, LayoutDashboard,
   Menu, Package, Plus, Search, Settings, ShoppingCart, Sparkles, Truck,
-  Wallet, X
+  Wallet, X, ArrowLeftRight
 } from "lucide-react";
 
 type Product = {
-  id: number;
-  sku: string;
-  name: string;
-  category: string;
-  cost: number;
-  price: number;
-  stock: number;
-  minStock: number;
+  id: number; sku: string; name: string; category: string;
+  cost: number; price: number; stock: number; minStock: number;
+};
+type Transaction = {
+  id: number; kind: "采购入库" | "销售出库"; date: string;
+  sku: string; productName: string; quantity: number;
+  unitPrice: number; amount: number;
 };
 
 const starterProducts: Product[] = [
@@ -34,52 +33,109 @@ const navItems = [
   { label: "库存管理", icon: Boxes },
   { label: "采购管理", icon: Truck },
   { label: "销售管理", icon: ShoppingCart },
+  { label: "库存流水", icon: ArrowLeftRight },
   { label: "报表分析", icon: BarChart3 }
 ];
 
+const money = (n: number) => "¥" + n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const today = () => new Date().toLocaleString("zh-CN", { hour12: false });
+
 export default function Home() {
   const [products, setProducts] = useState<Product[]>(starterProducts);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [active, setActive] = useState("经营总览");
   const [query, setQuery] = useState("");
-  const [showAdd, setShowAdd] = useState(false);
+  const [showProduct, setShowProduct] = useState(false);
+  const [transactionKind, setTransactionKind] = useState<"采购入库" | "销售出库" | null>(null);
   const [mobileNav, setMobileNav] = useState(false);
-  const [form, setForm] = useState({ name: "", sku: "", category: "其他", cost: "0", price: "0", stock: "0", minStock: "10" });
+  const [productForm, setProductForm] = useState({ name: "", sku: "", category: "其他", cost: "0", price: "0", stock: "0", minStock: "10" });
+  const [txForm, setTxForm] = useState({ productId: "", quantity: "1", unitPrice: "" });
+  const [error, setError] = useState("");
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("openstock-products");
-      if (saved) setProducts(JSON.parse(saved) as Product[]);
-    } catch {
-      // Keep the starter dataset if local storage is unavailable.
-    }
+      const savedProducts = localStorage.getItem("openstock-products");
+      const savedTransactions = localStorage.getItem("openstock-transactions");
+      if (savedProducts) setProducts(JSON.parse(savedProducts) as Product[]);
+      if (savedTransactions) setTransactions(JSON.parse(savedTransactions) as Transaction[]);
+    } catch { /* Retain starter data if saved data is unavailable. */ }
   }, []);
-
   useEffect(() => {
-    try { localStorage.setItem("openstock-products", JSON.stringify(products)); } catch { /* ignore storage errors */ }
-  }, [products]);
+    try {
+      localStorage.setItem("openstock-products", JSON.stringify(products));
+      localStorage.setItem("openstock-transactions", JSON.stringify(transactions));
+    } catch { /* Storage may be disabled or full. */ }
+  }, [products, transactions]);
 
   const lowStock = products.filter(p => p.stock > 0 && p.stock <= p.minStock).length;
   const outOfStock = products.filter(p => p.stock === 0).length;
   const inventoryValue = products.reduce((sum, p) => sum + p.cost * p.stock, 0);
+  const totalUnits = products.reduce((sum, p) => sum + p.stock, 0);
+  const salesTotal = transactions.filter(t => t.kind === "销售出库").reduce((s, t) => s + t.amount, 0);
+  const purchaseTotal = transactions.filter(t => t.kind === "采购入库").reduce((s, t) => s + t.amount, 0);
   const filtered = useMemo(() => products.filter(p =>
     [p.name, p.sku, p.category].some(v => v.toLowerCase().includes(query.toLowerCase()))
   ), [products, query]);
+  const visibleTransactions = useMemo(() => transactions.filter(t =>
+    (active === "采购管理" ? t.kind === "采购入库" : active === "销售管理" ? t.kind === "销售出库" : true)
+    && [t.productName, t.sku, t.kind].some(v => v.toLowerCase().includes(query.toLowerCase()))
+  ), [transactions, active, query]);
 
   function addProduct(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!form.name.trim() || !form.sku.trim()) return;
+    if (products.some(p => p.sku.toLowerCase() === productForm.sku.trim().toLowerCase())) {
+      setError("商品编号已存在，请使用不同的编号。"); return;
+    }
     const item: Product = {
-      id: Date.now(), name: form.name.trim(), sku: form.sku.trim(),
-      category: form.category, cost: Number(form.cost), price: Number(form.price),
-      stock: Number(form.stock), minStock: Number(form.minStock)
+      id: Date.now(), name: productForm.name.trim(), sku: productForm.sku.trim(),
+      category: productForm.category, cost: Number(productForm.cost), price: Number(productForm.price),
+      stock: Number(productForm.stock), minStock: Number(productForm.minStock)
     };
     setProducts(current => [item, ...current]);
-    setForm({ name: "", sku: "", category: "其他", cost: "0", price: "0", stock: "0", minStock: "10" });
-    setShowAdd(false);
+    setProductForm({ name: "", sku: "", category: "其他", cost: "0", price: "0", stock: "0", minStock: "10" });
+    setError(""); setShowProduct(false);
+  }
+
+  function openTransaction(kind: "采购入库" | "销售出库") {
+    setTransactionKind(kind); setError("");
+    const first = products[0];
+    setTxForm({ productId: first ? String(first.id) : "", quantity: "1", unitPrice: first ? String(kind === "采购入库" ? first.cost : first.price) : "" });
+  }
+
+  function saveTransaction(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const product = products.find(p => String(p.id) === txForm.productId);
+    const quantity = Math.floor(Number(txForm.quantity));
+    const unitPrice = Number(txForm.unitPrice);
+    if (!product) { setError("请先选择商品。"); return; }
+    if (!Number.isFinite(quantity) || quantity < 1) { setError("数量必须是大于 0 的整数。"); return; }
+    if (!Number.isFinite(unitPrice) || unitPrice < 0) { setError("单价不能小于 0。"); return; }
+    if (transactionKind === "销售出库" && quantity > product.stock) {
+      setError(`库存不足：当前只有 ${product.stock} 件，无法销售 ${quantity} 件。`); return;
+    }
+    const kind = transactionKind;
+    if (!kind) return;
+    const record: Transaction = {
+      id: Date.now(), kind, date: today(), sku: product.sku,
+      productName: product.name, quantity, unitPrice, amount: quantity * unitPrice
+    };
+    setProducts(current => current.map(p => p.id === product.id
+      ? { ...p, stock: kind === "采购入库" ? p.stock + quantity : p.stock - quantity,
+          cost: kind === "采购入库" ? unitPrice : p.cost }
+      : p));
+    setTransactions(current => [record, ...current]);
+    setTransactionKind(null); setError("");
   }
 
   function adjustStock(id: number, amount: number) {
-    setProducts(current => current.map(p => p.id === id ? { ...p, stock: Math.max(0, p.stock + amount) } : p));
+    const product = products.find(p => p.id === id);
+    if (!product || product.stock + amount < 0) return;
+    const kind = amount > 0 ? "采购入库" : "销售出库";
+    const record: Transaction = { id: Date.now(), kind, date: today(), sku: product.sku,
+      productName: product.name, quantity: Math.abs(amount), unitPrice: kind === "采购入库" ? product.cost : product.price,
+      amount: Math.abs(amount) * (kind === "采购入库" ? product.cost : product.price) };
+    setProducts(current => current.map(p => p.id === id ? { ...p, stock: p.stock + amount } : p));
+    setTransactions(current => [record, ...current]);
   }
 
   function exportCsv() {
@@ -89,47 +145,69 @@ export default function Home() {
     const a = document.createElement("a"); a.href = url; a.download = "openstock-products.csv"; a.click(); URL.revokeObjectURL(url);
   }
 
+  function exportTransactions() {
+    const rows = [["类型", "时间", "商品编号", "商品名称", "数量", "单价", "金额"], ...transactions.map(t => [t.kind, t.date, t.sku, t.productName, String(t.quantity), String(t.unitPrice), String(t.amount)])];
+    const csv = "\uFEFF" + rows.map(row => row.map(cell => '"' + cell.replaceAll('"', '""') + '"').join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+    const a = document.createElement("a"); a.href = url; a.download = "openstock-transactions.csv"; a.click(); URL.revokeObjectURL(url);
+  }
+
+  const isTransactionView = ["采购管理", "销售管理", "库存流水"].includes(active);
+
   return (
     <main className="app-shell">
       <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
         <div className="brand"><div className="brand-mark"><Boxes size={21} /></div><div><strong>OpenStock</strong><span>AI INVENTORY</span></div><button className="mobile-close" onClick={() => setMobileNav(false)} aria-label="关闭菜单"><X size={18}/></button></div>
         <div className="workspace"><div className="workspace-avatar">O</div><div><b>我的工作空间</b><span>免费版 · 本地演示</span></div><ChevronDown size={15}/></div>
         <div className="nav-caption">工作台</div>
-        <nav>{navItems.map(item => { const Icon = item.icon; return <button key={item.label} className={active === item.label ? "nav-item active" : "nav-item"} onClick={() => { setActive(item.label); setMobileNav(false); }}><Icon size={18}/><span>{item.label}</span>{item.label === "库存管理" && lowStock + outOfStock > 0 && <i>{lowStock + outOfStock}</i>}</button>; })}</nav>
+        <nav>{navItems.map(item => { const Icon = item.icon; return <button key={item.label} className={active === item.label ? "nav-item active" : "nav-item"} onClick={() => { setActive(item.label); setQuery(""); setMobileNav(false); }}><Icon size={18}/><span>{item.label}</span>{item.label === "库存管理" && lowStock + outOfStock > 0 && <i>{lowStock + outOfStock}</i>}</button>; })}</nav>
         <div className="sidebar-bottom"><button className="nav-item"><Settings size={18}/><span>系统设置</span></button><button className="nav-item"><CircleHelp size={18}/><span>帮助中心</span></button><div className="user-card"><div className="user-avatar">L</div><div><b>项目管理员</b><span>本地演示账户</span></div><ChevronDown size={15}/></div></div>
       </aside>
 
       <section className="main-area">
-        <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setMobileNav(true)} aria-label="打开菜单"><Menu/></button><div className="crumb">工作台 <span>/</span> <b>{active}</b></div><div className="top-actions"><div className="status-pill"><span/> 所有数据保存在本机</div><button className="icon-button" aria-label="通知"><Bell size={18}/></button><div className="top-avatar">L</div></div></header>
+        <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setMobileNav(true)} aria-label="打开菜单"><Menu/></button><div className="crumb">工作台 <span>/</span> <b>{active}</b></div><div className="top-actions"><div className="status-pill"><span/> 数据保存在当前浏览器</div><button className="icon-button" aria-label="通知"><Bell size={18}/></button><div className="top-avatar">L</div></div></header>
         <div className="content">
-          <div className="page-heading"><div><div className="eyebrow">星期一 · 经营管理</div><h1>{active}</h1><p>欢迎回来，今天也来看看店铺的经营情况。</p></div><div className="heading-actions"><button className="btn btn-secondary" onClick={exportCsv}><ArrowDownToLine size={16}/> 导出商品</button><button className="btn btn-primary" onClick={() => setShowAdd(true)}><Plus size={17}/> 新增商品</button></div></div>
+          <div className="page-heading"><div><div className="eyebrow">OPENSTOCK AI · INVENTORY WORKSPACE</div><h1>{active}</h1><p>{active === "经营总览" ? "欢迎回来，查看店铺商品、库存和经营动态。" : "管理商品和业务记录，让每一次库存变化都有迹可循。"}</p></div><div className="heading-actions">{isTransactionView && <button className="btn btn-secondary" onClick={exportTransactions}><ArrowDownToLine size={16}/> 导出流水</button>}{!isTransactionView && <button className="btn btn-secondary" onClick={exportCsv}><ArrowDownToLine size={16}/> 导出商品</button>}{active !== "库存流水" && <button className="btn btn-primary" onClick={() => active === "采购管理" ? openTransaction("采购入库") : active === "销售管理" ? openTransaction("销售出库") : setShowProduct(true)}><Plus size={17}/>{active === "采购管理" ? "新增采购入库" : active === "销售管理" ? "新增销售出库" : "新增商品"}</button>}</div></div>
 
-          <div className="notice"><Sparkles size={17}/><span><b>OpenStock AI</b> 正在为小微企业打造简单、清晰、可靠的库存管理体验。</span><button onClick={() => setActive("报表分析")}>了解报表 <span>→</span></button></div>
+          {active === "经营总览" && <div className="notice"><Sparkles size={17}/><span><b>OpenStock AI</b> 已支持商品档案、采购入库、销售出库和库存流水。当前数据仅保存在本机浏览器。</span><button onClick={() => setActive("库存流水")}>查看流水 →</button></div>}
 
-          <div className="stat-grid">
-            <article className="stat-card"><div className="stat-top"><span>商品种类</span><div className="stat-icon violet"><Package size={18}/></div></div><strong>{products.length}</strong><small>当前商品档案数量</small><div className="stat-foot"><span className="neutral">实时统计</span><span>件</span></div></article>
-            <article className="stat-card"><div className="stat-top"><span>库存总量</span><div className="stat-icon blue"><Boxes size={18}/></div></div><strong>{products.reduce((s,p)=>s+p.stock,0).toLocaleString("zh-CN")}</strong><small>所有商品当前库存</small><div className="stat-foot"><span className="neutral">实时统计</span><span>件</span></div></article>
-            <article className="stat-card"><div className="stat-top"><span>库存成本金额</span><div className="stat-icon green"><Wallet size={18}/></div></div><strong>¥{inventoryValue.toLocaleString("zh-CN", {maximumFractionDigits: 2})}</strong><small>按商品成本价估算</small><div className="stat-foot"><span className="positive">库存资产</span><span>CNY</span></div></article>
-            <article className="stat-card"><div className="stat-top"><span>库存预警</span><div className="stat-icon orange"><AlertTriangle size={18}/></div></div><strong>{lowStock + outOfStock}</strong><small>{lowStock} 种低库存 · {outOfStock} 种缺货</small><div className="stat-foot"><span className={lowStock + outOfStock ? "warning" : "positive"}>{lowStock + outOfStock ? "需要关注" : "库存正常"}</span><span>种</span></div></article>
-          </div>
+          {active === "经营总览" && <>
+            <div className="stat-grid">
+              <article className="stat-card"><div className="stat-top"><span>商品种类</span><div className="stat-icon violet"><Package size={18}/></div></div><strong>{products.length}</strong><small>当前商品档案数量</small><div className="stat-foot"><span className="neutral">实时统计</span><span>种</span></div></article>
+              <article className="stat-card"><div className="stat-top"><span>库存总量</span><div className="stat-icon blue"><Boxes size={18}/></div></div><strong>{totalUnits.toLocaleString("zh-CN")}</strong><small>所有商品当前库存</small><div className="stat-foot"><span className="neutral">实时统计</span><span>件</span></div></article>
+              <article className="stat-card"><div className="stat-top"><span>库存成本金额</span><div className="stat-icon green"><Wallet size={18}/></div></div><strong>{money(inventoryValue)}</strong><small>按当前商品成本价估算</small><div className="stat-foot"><span className="positive">库存资产估值</span><span>CNY</span></div></article>
+              <article className="stat-card"><div className="stat-top"><span>库存预警</span><div className="stat-icon orange"><AlertTriangle size={18}/></div></div><strong>{lowStock + outOfStock}</strong><small>{lowStock} 种低库存 · {outOfStock} 种缺货</small><div className="stat-foot"><span className={lowStock + outOfStock ? "warning" : "positive"}>{lowStock + outOfStock ? "需要关注" : "库存正常"}</span><span>种</span></div></article>
+            </div>
+            <div className="quick-grid">
+              <button onClick={() => setShowProduct(true)}><div className="quick-icon purple"><Plus/></div><span><b>新增商品</b><small>建立商品档案</small></span></button>
+              <button onClick={() => openTransaction("采购入库")}><div className="quick-icon blue"><ArrowDownToLine/></div><span><b>采购入库</b><small>登记采购商品</small></span></button>
+              <button onClick={() => openTransaction("销售出库")}><div className="quick-icon green"><ArrowUpFromLine/></div><span><b>销售出库</b><small>登记销售订单</small></span></button>
+              <button onClick={exportCsv}><div className="quick-icon amber"><ClipboardList/></div><span><b>导出商品</b><small>下载商品清单</small></span></button>
+            </div>
+            <div className="summary-grid"><article className="summary-card"><span>累计采购金额（演示账本）</span><b>{money(purchaseTotal)}</b><small>{transactions.filter(t=>t.kind==="采购入库").length} 笔采购入库记录</small></article><article className="summary-card"><span>累计销售金额（演示账本）</span><b>{money(salesTotal)}</b><small>{transactions.filter(t=>t.kind==="销售出库").length} 笔销售出库记录</small></article></div>
+          </>}
 
-          <div className="quick-grid">
-            <button onClick={() => setShowAdd(true)}><div className="quick-icon purple"><Plus/></div><span><b>新增商品</b><small>建立商品档案</small></span></button>
-            <button onClick={() => setActive("采购管理")}><div className="quick-icon blue"><ArrowDownToLine/></div><span><b>采购入库</b><small>登记采购商品</small></span></button>
-            <button onClick={() => setActive("销售管理")}><div className="quick-icon green"><ArrowUpFromLine/></div><span><b>销售出库</b><small>登记销售订单</small></span></button>
-            <button onClick={exportCsv}><div className="quick-icon amber"><ClipboardList/></div><span><b>导出数据</b><small>下载商品清单</small></span></button>
-          </div>
+          {active === "报表分析" && <div className="summary-grid"><article className="summary-card"><span>累计采购金额</span><b>{money(purchaseTotal)}</b><small>根据已登记的采购入库记录统计</small></article><article className="summary-card"><span>累计销售金额</span><b>{money(salesTotal)}</b><small>根据已登记的销售出库记录统计</small></article><article className="summary-card"><span>销售毛利估算</span><b>{money(salesTotal - transactions.filter(t=>t.kind==="销售出库").reduce((s,t)=>s+t.quantity*(products.find(p=>p.sku===t.sku)?.cost ?? 0),0))}</b><small>简化估算，非正式财务报表</small></article></div>}
 
-          <section className="panel">
-            <div className="panel-heading"><div><h2>商品库存</h2><p>查看商品信息、库存数量和预警状态</p></div><div className="table-actions"><label className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索商品名称或编号"/></label><button className="btn btn-secondary compact" onClick={exportCsv}>导出 CSV</button></div></div>
-            <div className="table-wrap"><table><thead><tr><th>商品</th><th>商品编号</th><th>分类</th><th>成本价</th><th>销售价</th><th>当前库存</th><th>库存状态</th><th>快捷调整</th></tr></thead><tbody>{filtered.map(p=><tr key={p.id}><td><div className="product-cell"><div className="product-thumb"><Package size={17}/></div><b>{p.name}</b></div></td><td className="muted mono">{p.sku}</td><td><span className="category-tag">{p.category}</span></td><td>¥{p.cost.toFixed(2)}</td><td>¥{p.price.toFixed(2)}</td><td><b>{p.stock}</b><span className="muted"> 件</span></td><td>{p.stock === 0 ? <span className="stock-badge danger">缺货</span> : p.stock <= p.minStock ? <span className="stock-badge warning">库存偏低</span> : <span className="stock-badge good">库存充足</span>}</td><td><div className="adjust-actions"><button onClick={()=>adjustStock(p.id,-1)} aria-label="减少库存">−</button><button onClick={()=>adjustStock(p.id,1)} aria-label="增加库存">+</button></div></td></tr>)}</tbody></table>{filtered.length===0 && <div className="empty-state">没有找到匹配的商品</div>}</div>
-            <div className="panel-footer">共 {filtered.length} 条商品记录 <span>提示：当前为本地演示数据，可新增商品并调整库存。</span></div>
-          </section>
-          <footer className="footer"><span>© 2026 OpenStock AI</span><span>开源 · 自托管 · 为小微企业而设计</span><span>v0.1.0-preview</span></footer>
+          {(active === "商品管理" || active === "库存管理" || active === "经营总览") && <section className="panel">
+            <div className="panel-heading"><div><h2>{active === "库存管理" ? "库存状态" : "商品档案"}</h2><p>商品信息、库存数量和预警状态</p></div><div className="table-actions"><label className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索商品名称或编号"/></label><button className="btn btn-secondary compact" onClick={exportCsv}>导出 CSV</button></div></div>
+            <div className="table-wrap"><table><thead><tr><th>商品</th><th>商品编号</th><th>分类</th><th>成本价</th><th>销售价</th><th>当前库存</th><th>库存状态</th><th>快捷调整</th></tr></thead><tbody>{filtered.map(p=><tr key={p.id}><td><div className="product-cell"><div className="product-thumb"><Package size={17}/></div><b>{p.name}</b></div></td><td className="muted mono">{p.sku}</td><td><span className="category-tag">{p.category}</span></td><td>{money(p.cost)}</td><td>{money(p.price)}</td><td><b>{p.stock}</b><span className="muted"> 件</span></td><td>{p.stock === 0 ? <span className="stock-badge danger">缺货</span> : p.stock <= p.minStock ? <span className="stock-badge warning">库存偏低</span> : <span className="stock-badge good">库存充足</span>}</td><td><div className="adjust-actions"><button onClick={()=>adjustStock(p.id,-1)} aria-label="减少库存">−</button><button onClick={()=>adjustStock(p.id,1)} aria-label="增加库存">+</button></div></td></tr>)}</tbody></table>{filtered.length===0 && <div className="empty-state">没有找到匹配的商品</div>}</div>
+            <div className="panel-footer">共 {filtered.length} 条商品记录 <span>库存调整会同步写入库存流水。</span></div>
+          </section>}
+
+          {isTransactionView && <section className="panel">
+            <div className="panel-heading"><div><h2>{active === "库存流水" ? "全部库存流水" : active === "采购管理" ? "采购入库记录" : "销售出库记录"}</h2><p>每笔业务记录都会同步更新商品库存</p></div><div className="table-actions"><label className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索商品或编号"/></label></div></div>
+            <div className="table-wrap"><table><thead><tr><th>业务类型</th><th>发生时间</th><th>商品名称</th><th>商品编号</th><th>数量</th><th>单价</th><th>金额</th></tr></thead><tbody>{visibleTransactions.map(t=><tr key={t.id}><td><span className={t.kind==="采购入库"?"stock-badge good":"stock-badge warning"}>{t.kind}</span></td><td className="muted">{t.date}</td><td><b>{t.productName}</b></td><td className="mono muted">{t.sku}</td><td>{t.quantity} 件</td><td>{money(t.unitPrice)}</td><td><b>{money(t.amount)}</b></td></tr>)}</tbody></table>{visibleTransactions.length===0 && <div className="empty-state">暂无业务记录。可以通过页面右上角新增采购或销售记录。</div>}</div>
+            <div className="panel-footer">共 {visibleTransactions.length} 笔记录 <span>记录保存在当前浏览器，不代表已备份至云端。</span></div>
+          </section>}
+
+          <footer className="footer"><span>© 2026 OpenStock AI</span><span>开源 · 自托管 · 为小微企业而设计</span><span>v0.2.0-preview</span></footer>
         </div>
       </section>
 
-      {showAdd && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowAdd(false);}}><section className="modal"><div className="modal-head"><div><h2>新增商品</h2><p>填写商品基本信息，建立库存档案。</p></div><button className="icon-button" onClick={()=>setShowAdd(false)} aria-label="关闭"><X/></button></div><form onSubmit={addProduct}><div className="form-grid"><label>商品名称<input required value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="例如：无线键盘"/></label><label>商品编号<input required value={form.sku} onChange={e=>setForm({...form,sku:e.target.value})} placeholder="例如：SKU-1007"/></label><label>商品分类<select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}><option>数码配件</option><option>生活用品</option><option>家居用品</option><option>食品饮料</option><option>其他</option></select></label><label>成本价（元）<input type="number" min="0" step="0.01" value={form.cost} onChange={e=>setForm({...form,cost:e.target.value})}/></label><label>销售价（元）<input type="number" min="0" step="0.01" value={form.price} onChange={e=>setForm({...form,price:e.target.value})}/></label><label>初始库存<input type="number" min="0" step="1" value={form.stock} onChange={e=>setForm({...form,stock:e.target.value})}/></label><label>库存预警值<input type="number" min="0" step="1" value={form.minStock} onChange={e=>setForm({...form,minStock:e.target.value})}/></label></div><div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={()=>setShowAdd(false)}>取消</button><button type="submit" className="btn btn-primary"><Plus size={16}/> 保存商品</button></div></form></section></div>}
+      {showProduct && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowProduct(false);}}><section className="modal"><div className="modal-head"><div><h2>新增商品</h2><p>填写商品基本信息，建立库存档案。</p></div><button className="icon-button" onClick={()=>setShowProduct(false)} aria-label="关闭"><X/></button></div><form onSubmit={addProduct}><div className="form-grid"><label>商品名称<input required value={productForm.name} onChange={e=>setProductForm({...productForm,name:e.target.value})} placeholder="例如：无线键盘"/></label><label>商品编号<input required value={productForm.sku} onChange={e=>setProductForm({...productForm,sku:e.target.value})} placeholder="例如：SKU-1007"/></label><label>商品分类<select value={productForm.category} onChange={e=>setProductForm({...productForm,category:e.target.value})}><option>数码配件</option><option>生活用品</option><option>家居用品</option><option>食品饮料</option><option>其他</option></select></label><label>成本价（元）<input type="number" min="0" step="0.01" value={productForm.cost} onChange={e=>setProductForm({...productForm,cost:e.target.value})}/></label><label>销售价（元）<input type="number" min="0" step="0.01" value={productForm.price} onChange={e=>setProductForm({...productForm,price:e.target.value})}/></label><label>初始库存<input type="number" min="0" step="1" value={productForm.stock} onChange={e=>setProductForm({...productForm,stock:e.target.value})}/></label><label>库存预警值<input type="number" min="0" step="1" value={productForm.minStock} onChange={e=>setProductForm({...productForm,minStock:e.target.value})}/></label></div>{error && <p className="form-error">{error}</p>}<div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={()=>setShowProduct(false)}>取消</button><button type="submit" className="btn btn-primary"><Plus size={16}/> 保存商品</button></div></form></section></div>}
+
+      {transactionKind && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setTransactionKind(null);}}><section className="modal"><div className="modal-head"><div><h2>{transactionKind}</h2><p>{transactionKind==="采购入库"?"登记采购商品，系统将自动增加库存。":"登记销售商品，系统会检查库存并自动扣减。"}</p></div><button className="icon-button" onClick={()=>setTransactionKind(null)} aria-label="关闭"><X/></button></div><form onSubmit={saveTransaction}><div className="form-grid"><label className="full-field">选择商品<select required value={txForm.productId} onChange={e=>{const p=products.find(x=>String(x.id)===e.target.value);setTxForm({...txForm,productId:e.target.value,unitPrice:p?String(transactionKind==="采购入库"?p.cost:p.price):""});}}>{products.map(p=><option key={p.id} value={p.id}>{p.name}（库存 {p.stock} 件）</option>)}</select></label><label>数量（件）<input type="number" min="1" step="1" required value={txForm.quantity} onChange={e=>setTxForm({...txForm,quantity:e.target.value})}/></label><label>单价（元）<input type="number" min="0" step="0.01" required value={txForm.unitPrice} onChange={e=>setTxForm({...txForm,unitPrice:e.target.value})}/></label></div>{error && <p className="form-error">{error}</p>}<div className="transaction-total">本单金额 <b>{money(Math.max(0,Number(txForm.quantity)||0)*Math.max(0,Number(txForm.unitPrice)||0))}</b></div><div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={()=>setTransactionKind(null)}>取消</button><button type="submit" className="btn btn-primary">确认{transactionKind}</button></div></form></section></div>}
     </main>
   );
 }
