@@ -264,7 +264,7 @@ export default function Home() {
       </aside>
 
       <section className="main-area">
-        <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setMobileNav(true)} aria-label="打开菜单"><Menu/></button><div className="crumb">工作台 <span>/</span> <b>{active}</b></div><div className="top-actions"><div className="status-pill"><span/> PostgreSQL 云端数据</div><button className="icon-button" aria-label="通知"><Bell size={18}/></button><button className="top-avatar" title="退出登录" onClick={async()=>{await fetch("/api/auth/logout",{method:"POST"});window.location.assign("/login");}}>L</button></div></header>
+        <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setMobileNav(true)} aria-label="打开菜单"><Menu/></button><div className="crumb">工作台 <span>/</span> <b>{active}</b></div><div style={{display:"flex",gap:12,marginLeft:18,fontSize:13}}><a href="/partners" style={{color:"inherit",textDecoration:"none"}}>客户与供应商</a><a href="/orders" style={{color:"inherit",textDecoration:"none"}}>订单中心</a></div><div className="top-actions"><div className="status-pill"><span/> PostgreSQL 云端数据</div><button className="icon-button" aria-label="通知"><Bell size={18}/></button><button className="top-avatar" title="退出登录" onClick={async()=>{await fetch("/api/auth/logout",{method:"POST"});window.location.assign("/login");}}>L</button></div></header>
         <div className="content">
           {error && <div className="notice error-notice"><AlertTriangle size={17}/><span>{error}</span><button onClick={()=>setError("")}>关闭</button></div>}
           {loading && <div className="notice"><Activity size={17}/><span>正在从 PostgreSQL 加载工作空间数据…</span></div>}
