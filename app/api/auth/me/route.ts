@@ -8,10 +8,23 @@ export async function GET(request: NextRequest) {
   const session = await getSession(request);
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const user = await prisma.user.findUnique({
-    where: { id: session.userId },
-    select: { id: true, email: true, name: true, active: true }
+  const membership = await prisma.membership.findFirst({
+    where: {
+      userId: session.userId,
+      organizationId: session.organizationId,
+      user: { active: true }
+    },
+    select: {
+      role: true,
+      organization: { select: { id: true, name: true } },
+      user: { select: { id: true, email: true, name: true } }
+    }
   });
-  if (!user || !user.active) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  return NextResponse.json({ user, organizationId: session.organizationId, role: session.role });
+  if (!membership) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  return NextResponse.json({
+    user: membership.user,
+    organization: membership.organization,
+    role: membership.role
+  });
 }
