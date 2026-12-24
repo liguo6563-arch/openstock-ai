@@ -50,6 +50,7 @@ export default function Home() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [workspaceName, setWorkspaceName] = useState("我的工作空间");
   const [userLabel, setUserLabel] = useState("工作空间成员");
 
@@ -215,6 +216,27 @@ export default function Home() {
     } finally { setSaving(false); }
   }
 
+  async function importCsvFile(file: File) {
+    if (file.size > 2_000_000) { setError("CSV 文件不能超过 2MB。"); return; }
+    setImporting(true); setError("");
+    try {
+      const csv = await file.text();
+      const response = await fetch("/api/products/import", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        credentials: "same-origin", body: JSON.stringify({ csv })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        const details = Array.isArray(data.errors) ? data.errors.slice(0,8).map((x: {row:number;sku:string;errors:string[]}) => "第" + x.row + "行（" + x.sku + "）：" + x.errors.join("、")).join("；") : "";
+        throw new Error((data.message || data.error || "导入失败。") + (details ? " " + details : ""));
+      }
+      const productResponse = await fetch("/api/products", { credentials: "same-origin", cache: "no-store" });
+      if (productResponse.ok) { const productData = await productResponse.json(); setProducts(productData.products.map(mapProduct)); }
+      setError("导入成功：" + data.imported + " 条商品。");
+    } catch (e) { setError(e instanceof Error ? e.message : "导入失败。"); }
+    finally { setImporting(false); }
+  }
+
   function exportCsv() {
     const rows = [["商品编号", "商品名称", "分类", "成本价", "销售价", "库存", "预警值"], ...products.map(p => [p.sku, p.name, p.category, String(p.cost), String(p.price), String(p.stock), String(p.minStock)])];
     const csv = "\uFEFF" + rows.map(row => row.map(cell => '"' + cell.replaceAll('"', '""') + '"').join(",")).join("\n");
@@ -246,7 +268,7 @@ export default function Home() {
         <div className="content">
           {error && <div className="notice error-notice"><AlertTriangle size={17}/><span>{error}</span><button onClick={()=>setError("")}>关闭</button></div>}
           {loading && <div className="notice"><Activity size={17}/><span>正在从 PostgreSQL 加载工作空间数据…</span></div>}
-          <div className="page-heading"><div><div className="eyebrow">OPENSTOCK AI · INVENTORY WORKSPACE</div><h1>{active}</h1><p>{active === "经营总览" ? "欢迎回来，查看店铺商品、库存和经营动态。" : "管理商品和业务记录，让每一次库存变化都有迹可循。"}</p></div><div className="heading-actions">{isTransactionView && <button className="btn btn-secondary" onClick={exportTransactions}><ArrowDownToLine size={16}/> 导出流水</button>}{!isTransactionView && <button className="btn btn-secondary" onClick={exportCsv}><ArrowDownToLine size={16}/> 导出商品</button>}{active !== "库存流水" && <button className="btn btn-primary" onClick={() => active === "采购管理" ? openTransaction("采购入库") : active === "销售管理" ? openTransaction("销售出库") : setShowProduct(true)}><Plus size={17}/>{active === "采购管理" ? "新增采购入库" : active === "销售管理" ? "新增销售出库" : "新增商品"}</button>}</div></div>
+          <div className="page-heading"><div><div className="eyebrow">OPENSTOCK AI · INVENTORY WORKSPACE</div><h1>{active}</h1><p>{active === "经营总览" ? "欢迎回来，查看店铺商品、库存和经营动态。" : "管理商品和业务记录，让每一次库存变化都有迹可循。"}</p></div><div className="heading-actions">{active === "商品管理" && <label className="btn btn-secondary">{importing ? "正在导入…" : "导入 CSV"}<input type="file" accept=".csv,text/csv" disabled={importing} style={{display:"none"}} onChange={e=>{const file=e.target.files?.[0];if(file)void importCsvFile(file);e.currentTarget.value="";}}/></label>}{isTransactionView && <button className="btn btn-secondary" onClick={exportTransactions}><ArrowDownToLine size={16}/> 导出流水</button>}{!isTransactionView && <button className="btn btn-secondary" onClick={exportCsv}><ArrowDownToLine size={16}/> 导出商品</button>}{active !== "库存流水" && <button className="btn btn-primary" onClick={() => active === "采购管理" ? openTransaction("采购入库") : active === "销售管理" ? openTransaction("销售出库") : setShowProduct(true)}><Plus size={17}/>{active === "采购管理" ? "新增采购入库" : active === "销售管理" ? "新增销售出库" : "新增商品"}</button>}</div></div>
 
           {active === "经营总览" && <div className="notice"><Sparkles size={17}/><span><b>OpenStock AI</b> 已支持商品档案、采购入库、销售出库和库存流水。数据现已从云端工作空间加载。</span><button onClick={() => setActive("库存流水")}>查看流水 →</button></div>}
 
