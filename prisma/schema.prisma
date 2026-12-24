@@ -14,7 +14,14 @@ enum MembershipRole {
   VIEWER
 }
 
-enum OrderStatus {\n  DRAFT\n  CONFIRMED\n  COMPLETED\n  CANCELLED\n}\n\nenum MovementType {
+enum OrderStatus {
+  DRAFT
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+}
+
+enum MovementType {
   PURCHASE
   SALE
   ADJUSTMENT_IN
