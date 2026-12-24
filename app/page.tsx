@@ -9,11 +9,11 @@ import {
 } from "lucide-react";
 
 type Product = {
-  id: number; sku: string; name: string; category: string;
+  id: string; sku: string; name: string; category: string;
   cost: number; price: number; stock: number; minStock: number;
 };
 type Transaction = {
-  id: number; kind: "采购入库" | "销售出库"; date: string;
+  id: string; kind: "采购入库" | "销售出库"; date: string;
   sku: string; productName: string; quantity: number;
   unitPrice: number; amount: number;
 };
@@ -39,9 +39,11 @@ const navItems = [
 
 const money = (n: number) => "¥" + n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const today = () => new Date().toLocaleString("zh-CN", { hour12: false });
+const mapProduct = (p: any): Product => ({ id: String(p.id), sku: p.sku, name: p.name, category: p.category, cost: Number(p.cost), price: Number(p.price), stock: p.stock, minStock: p.minStock });
+const mapMovement = (m: any): Transaction => ({ id: String(m.id), kind: m.type === "PURCHASE" || m.type === "ADJUSTMENT_IN" ? "采购入库" : "销售出库", date: new Date(m.createdAt).toLocaleString("zh-CN", { hour12: false }), sku: m.product?.sku ?? "", productName: m.product?.name ?? "", quantity: m.quantity, unitPrice: Number(m.unitPrice), amount: Number(m.amount) });
 
 export default function Home() {
-  const [products, setProducts] = useState<Product[]>(starterProducts);
+  const [products, setProducts] = useState<Product[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [active, setActive] = useState("经营总览");
   const [query, setQuery] = useState("");
@@ -51,21 +53,38 @@ export default function Home() {
   const [productForm, setProductForm] = useState({ name: "", sku: "", category: "其他", cost: "0", price: "0", stock: "0", minStock: "10" });
   const [txForm, setTxForm] = useState({ productId: "", quantity: "1", unitPrice: "" });
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [workspaceName, setWorkspaceName] = useState("我的工作空间");
 
   useEffect(() => {
-    try {
-      const savedProducts = localStorage.getItem("openstock-products");
-      const savedTransactions = localStorage.getItem("openstock-transactions");
-      if (savedProducts) setProducts(JSON.parse(savedProducts) as Product[]);
-      if (savedTransactions) setTransactions(JSON.parse(savedTransactions) as Transaction[]);
-    } catch { /* Retain starter data if saved data is unavailable. */ }
+    let cancelled = false;
+    async function loadWorkspace() {
+      setLoading(true);
+      try {
+        const sessionResponse = await fetch("/api/auth/me", { credentials: "same-origin" });
+        if (!sessionResponse.ok) { window.location.replace("/login"); return; }
+        const session = await sessionResponse.json();
+        const [productResponse, movementResponse] = await Promise.all([
+          fetch("/api/products", { credentials: "same-origin", cache: "no-store" }),
+          fetch("/api/transactions", { credentials: "same-origin", cache: "no-store" })
+        ]);
+        if (!productResponse.ok || !movementResponse.ok) throw new Error("云端数据加载失败，请刷新页面重试。");
+        const [productData, movementData] = await Promise.all([productResponse.json(), movementResponse.json()]);
+        if (!cancelled) {
+          setProducts(productData.products.map(mapProduct));
+          setTransactions(movementData.movements.map(mapMovement));
+          setWorkspaceName(session.organization?.name || "我的工作空间");
+        }
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : "无法连接云端数据库。");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    loadWorkspace();
+    return () => { cancelled = true; };
   }, []);
-  useEffect(() => {
-    try {
-      localStorage.setItem("openstock-products", JSON.stringify(products));
-      localStorage.setItem("openstock-transactions", JSON.stringify(transactions));
-    } catch { /* Storage may be disabled or full. */ }
-  }, [products, transactions]);
 
   const lowStock = products.filter(p => p.stock > 0 && p.stock <= p.minStock).length;
   const outOfStock = products.filter(p => p.stock === 0).length;
@@ -81,19 +100,32 @@ export default function Home() {
     && [t.productName, t.sku, t.kind].some(v => v.toLowerCase().includes(query.toLowerCase()))
   ), [transactions, active, query]);
 
-  function addProduct(e: React.FormEvent<HTMLFormElement>) {
+  async function addProduct(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (products.some(p => p.sku.toLowerCase() === productForm.sku.trim().toLowerCase())) {
-      setError("商品编号已存在，请使用不同的编号。"); return;
-    }
-    const item: Product = {
-      id: Date.now(), name: productForm.name.trim(), sku: productForm.sku.trim(),
-      category: productForm.category, cost: Number(productForm.cost), price: Number(productForm.price),
+    setError("");
+    const payload = {
+      name: productForm.name.trim(), sku: productForm.sku.trim(), category: productForm.category,
+      cost: Number(productForm.cost), price: Number(productForm.price),
       stock: Number(productForm.stock), minStock: Number(productForm.minStock)
     };
-    setProducts(current => [item, ...current]);
-    setProductForm({ name: "", sku: "", category: "其他", cost: "0", price: "0", stock: "0", minStock: "10" });
-    setError(""); setShowProduct(false);
+    if (!payload.name || !payload.sku || ![payload.cost, payload.price].every(v => Number.isFinite(v) && v >= 0) ||
+        ![payload.stock, payload.minStock].every(v => Number.isSafeInteger(v) && v >= 0)) {
+      setError("请检查商品名称、编号、价格和库存数量。"); return;
+    }
+    setSaving(true);
+    try {
+      const response = await fetch("/api/products", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        credentials: "same-origin", body: JSON.stringify(payload)
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "新增商品失败。");
+      setProducts(current => [mapProduct(data.product), ...current]);
+      setProductForm({ name: "", sku: "", category: "其他", cost: "0", price: "0", stock: "0", minStock: "10" });
+      setShowProduct(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "新增商品失败。");
+    } finally { setSaving(false); }
   }
 
   function openTransaction(kind: "采购入库" | "销售出库") {
@@ -102,40 +134,62 @@ export default function Home() {
     setTxForm({ productId: first ? String(first.id) : "", quantity: "1", unitPrice: first ? String(kind === "采购入库" ? first.cost : first.price) : "" });
   }
 
-  function saveTransaction(e: React.FormEvent<HTMLFormElement>) {
+  async function saveTransaction(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const product = products.find(p => String(p.id) === txForm.productId);
     const quantity = Math.floor(Number(txForm.quantity));
     const unitPrice = Number(txForm.unitPrice);
     if (!product) { setError("请先选择商品。"); return; }
-    if (!Number.isFinite(quantity) || quantity < 1) { setError("数量必须是大于 0 的整数。"); return; }
+    if (!Number.isSafeInteger(quantity) || quantity < 1) { setError("数量必须是大于 0 的整数。"); return; }
     if (!Number.isFinite(unitPrice) || unitPrice < 0) { setError("单价不能小于 0。"); return; }
-    if (transactionKind === "销售出库" && quantity > product.stock) {
-      setError(`库存不足：当前只有 ${product.stock} 件，无法销售 ${quantity} 件。`); return;
-    }
     const kind = transactionKind;
     if (!kind) return;
-    const record: Transaction = {
-      id: Date.now(), kind, date: today(), sku: product.sku,
-      productName: product.name, quantity, unitPrice, amount: quantity * unitPrice
-    };
-    setProducts(current => current.map(p => p.id === product.id
-      ? { ...p, stock: kind === "采购入库" ? p.stock + quantity : p.stock - quantity,
-          cost: kind === "采购入库" ? unitPrice : p.cost }
-      : p));
-    setTransactions(current => [record, ...current]);
-    setTransactionKind(null); setError("");
+    setSaving(true); setError("");
+    try {
+      const response = await fetch("/api/transactions", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ productId: product.id, type: kind === "采购入库" ? "PURCHASE" : "SALE", quantity, unitPrice })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(response.status === 409 ? "库存不足或发生并发更新，请刷新后重试。" : data.error || "保存业务记录失败。");
+      setProducts(current => current.map(p => p.id === product.id ? mapProduct(data.product) : p));
+      const movementResponse = await fetch("/api/transactions", { credentials: "same-origin", cache: "no-store" });
+      if (movementResponse.ok) {
+        const movementData = await movementResponse.json();
+        setTransactions(movementData.movements.map(mapMovement));
+      }
+      setTransactionKind(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "保存业务记录失败。");
+    } finally { setSaving(false); }
   }
 
-  function adjustStock(id: number, amount: number) {
+  async function adjustStock(id: string, amount: number) {
     const product = products.find(p => p.id === id);
-    if (!product || product.stock + amount < 0) return;
-    const kind = amount > 0 ? "采购入库" : "销售出库";
-    const record: Transaction = { id: Date.now(), kind, date: today(), sku: product.sku,
-      productName: product.name, quantity: Math.abs(amount), unitPrice: kind === "采购入库" ? product.cost : product.price,
-      amount: Math.abs(amount) * (kind === "采购入库" ? product.cost : product.price) };
-    setProducts(current => current.map(p => p.id === id ? { ...p, stock: p.stock + amount } : p));
-    setTransactions(current => [record, ...current]);
+    if (!product || product.stock + amount < 0 || saving) return;
+    setSaving(true); setError("");
+    try {
+      const response = await fetch("/api/transactions", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          productId: product.id, type: amount > 0 ? "ADJUSTMENT_IN" : "ADJUSTMENT_OUT",
+          quantity: Math.abs(amount), unitPrice: amount > 0 ? product.cost : product.price,
+          note: "管理台快捷库存调整"
+        })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "库存调整失败。");
+      setProducts(current => current.map(p => p.id === id ? mapProduct(data.product) : p));
+      const movementResponse = await fetch("/api/transactions", { credentials: "same-origin", cache: "no-store" });
+      if (movementResponse.ok) {
+        const movementData = await movementResponse.json();
+        setTransactions(movementData.movements.map(mapMovement));
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "库存调整失败。");
+    } finally { setSaving(false); }
   }
 
   function exportCsv() {
@@ -158,18 +212,20 @@ export default function Home() {
     <main className="app-shell">
       <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
         <div className="brand"><div className="brand-mark"><Boxes size={21} /></div><div><strong>OpenStock</strong><span>AI INVENTORY</span></div><button className="mobile-close" onClick={() => setMobileNav(false)} aria-label="关闭菜单"><X size={18}/></button></div>
-        <div className="workspace"><div className="workspace-avatar">O</div><div><b>我的工作空间</b><span>免费版 · 本地演示</span></div><ChevronDown size={15}/></div>
+        <div className="workspace"><div className="workspace-avatar">O</div><div><b>{workspaceName}</b><span>云端工作空间</span></div><ChevronDown size={15}/></div>
         <div className="nav-caption">工作台</div>
         <nav>{navItems.map(item => { const Icon = item.icon; return <button key={item.label} className={active === item.label ? "nav-item active" : "nav-item"} onClick={() => { setActive(item.label); setQuery(""); setMobileNav(false); }}><Icon size={18}/><span>{item.label}</span>{item.label === "库存管理" && lowStock + outOfStock > 0 && <i>{lowStock + outOfStock}</i>}</button>; })}</nav>
         <div className="sidebar-bottom"><button className="nav-item"><Settings size={18}/><span>系统设置</span></button><button className="nav-item"><CircleHelp size={18}/><span>帮助中心</span></button><div className="user-card"><div className="user-avatar">L</div><div><b>项目管理员</b><span>本地演示账户</span></div><ChevronDown size={15}/></div></div>
       </aside>
 
       <section className="main-area">
-        <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setMobileNav(true)} aria-label="打开菜单"><Menu/></button><div className="crumb">工作台 <span>/</span> <b>{active}</b></div><div className="top-actions"><div className="status-pill"><span/> 数据保存在当前浏览器</div><button className="icon-button" aria-label="通知"><Bell size={18}/></button><button className="top-avatar" title="退出登录" onClick={async()=>{await fetch("/api/auth/logout",{method:"POST"});window.location.assign("/login");}}>L</button></div></header>
+        <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setMobileNav(true)} aria-label="打开菜单"><Menu/></button><div className="crumb">工作台 <span>/</span> <b>{active}</b></div><div className="top-actions"><div className="status-pill"><span/> PostgreSQL 云端数据</div><button className="icon-button" aria-label="通知"><Bell size={18}/></button><button className="top-avatar" title="退出登录" onClick={async()=>{await fetch("/api/auth/logout",{method:"POST"});window.location.assign("/login");}}>L</button></div></header>
         <div className="content">
+          {error && <div className="notice error-notice"><AlertTriangle size={17}/><span>{error}</span><button onClick={()=>setError("")}>关闭</button></div>}
+          {loading && <div className="notice"><Activity size={17}/><span>正在从 PostgreSQL 加载工作空间数据…</span></div>}
           <div className="page-heading"><div><div className="eyebrow">OPENSTOCK AI · INVENTORY WORKSPACE</div><h1>{active}</h1><p>{active === "经营总览" ? "欢迎回来，查看店铺商品、库存和经营动态。" : "管理商品和业务记录，让每一次库存变化都有迹可循。"}</p></div><div className="heading-actions">{isTransactionView && <button className="btn btn-secondary" onClick={exportTransactions}><ArrowDownToLine size={16}/> 导出流水</button>}{!isTransactionView && <button className="btn btn-secondary" onClick={exportCsv}><ArrowDownToLine size={16}/> 导出商品</button>}{active !== "库存流水" && <button className="btn btn-primary" onClick={() => active === "采购管理" ? openTransaction("采购入库") : active === "销售管理" ? openTransaction("销售出库") : setShowProduct(true)}><Plus size={17}/>{active === "采购管理" ? "新增采购入库" : active === "销售管理" ? "新增销售出库" : "新增商品"}</button>}</div></div>
 
-          {active === "经营总览" && <div className="notice"><Sparkles size={17}/><span><b>OpenStock AI</b> 已支持商品档案、采购入库、销售出库和库存流水。当前数据仅保存在本机浏览器。</span><button onClick={() => setActive("库存流水")}>查看流水 →</button></div>}
+          {active === "经营总览" && <div className="notice"><Sparkles size={17}/><span><b>OpenStock AI</b> 已支持商品档案、采购入库、销售出库和库存流水。数据现已从云端工作空间加载。</span><button onClick={() => setActive("库存流水")}>查看流水 →</button></div>}
 
           {active === "经营总览" && <>
             <div className="stat-grid">
@@ -192,13 +248,13 @@ export default function Home() {
           {(active === "商品管理" || active === "库存管理" || active === "经营总览") && <section className="panel">
             <div className="panel-heading"><div><h2>{active === "库存管理" ? "库存状态" : "商品档案"}</h2><p>商品信息、库存数量和预警状态</p></div><div className="table-actions"><label className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索商品名称或编号"/></label><button className="btn btn-secondary compact" onClick={exportCsv}>导出 CSV</button></div></div>
             <div className="table-wrap"><table><thead><tr><th>商品</th><th>商品编号</th><th>分类</th><th>成本价</th><th>销售价</th><th>当前库存</th><th>库存状态</th><th>快捷调整</th></tr></thead><tbody>{filtered.map(p=><tr key={p.id}><td><div className="product-cell"><div className="product-thumb"><Package size={17}/></div><b>{p.name}</b></div></td><td className="muted mono">{p.sku}</td><td><span className="category-tag">{p.category}</span></td><td>{money(p.cost)}</td><td>{money(p.price)}</td><td><b>{p.stock}</b><span className="muted"> 件</span></td><td>{p.stock === 0 ? <span className="stock-badge danger">缺货</span> : p.stock <= p.minStock ? <span className="stock-badge warning">库存偏低</span> : <span className="stock-badge good">库存充足</span>}</td><td><div className="adjust-actions"><button onClick={()=>adjustStock(p.id,-1)} aria-label="减少库存">−</button><button onClick={()=>adjustStock(p.id,1)} aria-label="增加库存">+</button></div></td></tr>)}</tbody></table>{filtered.length===0 && <div className="empty-state">没有找到匹配的商品</div>}</div>
-            <div className="panel-footer">共 {filtered.length} 条商品记录 <span>库存调整会同步写入库存流水。</span></div>
+            <div className="panel-footer">共 {filtered.length} 条商品记录 <span>库存调整会写入云端库存流水。</span></div>
           </section>}
 
           {isTransactionView && <section className="panel">
             <div className="panel-heading"><div><h2>{active === "库存流水" ? "全部库存流水" : active === "采购管理" ? "采购入库记录" : "销售出库记录"}</h2><p>每笔业务记录都会同步更新商品库存</p></div><div className="table-actions"><label className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索商品或编号"/></label></div></div>
             <div className="table-wrap"><table><thead><tr><th>业务类型</th><th>发生时间</th><th>商品名称</th><th>商品编号</th><th>数量</th><th>单价</th><th>金额</th></tr></thead><tbody>{visibleTransactions.map(t=><tr key={t.id}><td><span className={t.kind==="采购入库"?"stock-badge good":"stock-badge warning"}>{t.kind}</span></td><td className="muted">{t.date}</td><td><b>{t.productName}</b></td><td className="mono muted">{t.sku}</td><td>{t.quantity} 件</td><td>{money(t.unitPrice)}</td><td><b>{money(t.amount)}</b></td></tr>)}</tbody></table>{visibleTransactions.length===0 && <div className="empty-state">暂无业务记录。可以通过页面右上角新增采购或销售记录。</div>}</div>
-            <div className="panel-footer">共 {visibleTransactions.length} 笔记录 <span>记录保存在当前浏览器，不代表已备份至云端。</span></div>
+            <div className="panel-footer">共 {visibleTransactions.length} 笔记录 <span>业务记录保存在工作空间 PostgreSQL 数据库。</span></div>
           </section>}
 
           <footer className="footer"><span>© 2026 OpenStock AI</span><span>开源 · 自托管 · 为小微企业而设计</span><span>v0.2.0-preview</span></footer>
