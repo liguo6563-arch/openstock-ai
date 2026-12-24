@@ -18,14 +18,7 @@ type Transaction = {
   unitPrice: number; amount: number;
 };
 
-const starterProducts: Product[] = [
-  { id: 1, sku: "SKU-1001", name: "无线蓝牙耳机", category: "数码配件", cost: 68, price: 129, stock: 86, minStock: 20 },
-  { id: 2, sku: "SKU-1002", name: "便携保温杯 500ml", category: "生活用品", cost: 24, price: 59, stock: 12, minStock: 20 },
-  { id: 3, sku: "SKU-1003", name: "桌面 LED 台灯", category: "家居用品", cost: 42, price: 89, stock: 34, minStock: 10 },
-  { id: 4, sku: "SKU-1004", name: "Type-C 快充线", category: "数码配件", cost: 8, price: 25, stock: 7, minStock: 30 },
-  { id: 5, sku: "SKU-1005", name: "帆布购物袋", category: "生活用品", cost: 9, price: 29, stock: 128, minStock: 25 },
-  { id: 6, sku: "SKU-1006", name: "无线鼠标", category: "数码配件", cost: 32, price: 69, stock: 0, minStock: 10 }
-];
+
 
 const navItems = [
   { label: "经营总览", icon: LayoutDashboard },
