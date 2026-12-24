@@ -5,7 +5,7 @@ import {
   Activity, AlertTriangle, ArrowDownToLine, ArrowUpFromLine, BarChart3,
   Bell, Boxes, ChevronDown, CircleHelp, ClipboardList, LayoutDashboard,
   Menu, Package, Plus, Search, Settings, ShoppingCart, Sparkles, Truck,
-  Wallet, X, ArrowLeftRight
+  Wallet, X, ArrowLeftRight, Pencil, Archive
 } from "lucide-react";
 
 type Product = {
@@ -42,6 +42,7 @@ export default function Home() {
   const [active, setActive] = useState("经营总览");
   const [query, setQuery] = useState("");
   const [showProduct, setShowProduct] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [transactionKind, setTransactionKind] = useState<"采购入库" | "销售出库" | null>(null);
   const [mobileNav, setMobileNav] = useState(false);
   const [productForm, setProductForm] = useState({ name: "", sku: "", category: "其他", cost: "0", price: "0", stock: "0", minStock: "10" });
@@ -110,13 +111,14 @@ export default function Home() {
     }
     setSaving(true);
     try {
-      const response = await fetch("/api/products", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+      const response = await fetch(editingProduct ? "/api/products/" + editingProduct.id : "/api/products", {
+        method: editingProduct ? "PATCH" : "POST", headers: { "Content-Type": "application/json" },
         credentials: "same-origin", body: JSON.stringify(payload)
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "新增商品失败。");
-      setProducts(current => [mapProduct(data.product), ...current]);
+      if (editingProduct) setProducts(current => current.map(p => p.id === editingProduct.id ? mapProduct(data.product) : p));
+      else setProducts(current => [mapProduct(data.product), ...current]);
       const movementResponse = await fetch("/api/transactions", { credentials: "same-origin", cache: "no-store" });
       if (movementResponse.ok) {
         const movementData = await movementResponse.json();
@@ -126,6 +128,26 @@ export default function Home() {
       setShowProduct(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "新增商品失败。");
+    } finally { setSaving(false); }
+  }
+
+  function editProduct(product: Product) {
+    setEditingProduct(product);
+    setProductForm({ name: product.name, sku: product.sku, category: product.category, cost: String(product.cost), price: String(product.price), stock: String(product.stock), minStock: String(product.minStock) });
+    setError("");
+    setShowProduct(true);
+  }
+
+  async function archiveProduct(product: Product) {
+    if (!window.confirm("确定停用商品“" + product.name + "”吗？历史库存流水会保留。")) return;
+    setSaving(true); setError("");
+    try {
+      const response = await fetch("/api/products/" + product.id, { method: "DELETE", credentials: "same-origin" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "停用商品失败。");
+      setProducts(current => current.filter(p => p.id !== product.id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "停用商品失败。");
     } finally { setSaving(false); }
   }
 
@@ -248,7 +270,7 @@ export default function Home() {
 
           {(active === "商品管理" || active === "库存管理" || active === "经营总览") && <section className="panel">
             <div className="panel-heading"><div><h2>{active === "库存管理" ? "库存状态" : "商品档案"}</h2><p>商品信息、库存数量和预警状态</p></div><div className="table-actions"><label className="search-box"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索商品名称或编号"/></label><button className="btn btn-secondary compact" onClick={exportCsv}>导出 CSV</button></div></div>
-            <div className="table-wrap"><table><thead><tr><th>商品</th><th>商品编号</th><th>分类</th><th>成本价</th><th>销售价</th><th>当前库存</th><th>库存状态</th><th>快捷调整</th></tr></thead><tbody>{filtered.map(p=><tr key={p.id}><td><div className="product-cell"><div className="product-thumb"><Package size={17}/></div><b>{p.name}</b></div></td><td className="muted mono">{p.sku}</td><td><span className="category-tag">{p.category}</span></td><td>{money(p.cost)}</td><td>{money(p.price)}</td><td><b>{p.stock}</b><span className="muted"> 件</span></td><td>{p.stock === 0 ? <span className="stock-badge danger">缺货</span> : p.stock <= p.minStock ? <span className="stock-badge warning">库存偏低</span> : <span className="stock-badge good">库存充足</span>}</td><td><div className="adjust-actions"><button onClick={()=>adjustStock(p.id,-1)} aria-label="减少库存">−</button><button onClick={()=>adjustStock(p.id,1)} aria-label="增加库存">+</button></div></td></tr>)}</tbody></table>{filtered.length===0 && <div className="empty-state">没有找到匹配的商品</div>}</div>
+            <div className="table-wrap"><table><thead><tr><th>商品</th><th>商品编号</th><th>分类</th><th>成本价</th><th>销售价</th><th>当前库存</th><th>库存状态</th><th>快捷调整</th></tr></thead><tbody>{filtered.map(p=><tr key={p.id}><td><div className="product-cell"><div className="product-thumb"><Package size={17}/></div><b>{p.name}</b></div></td><td className="muted mono">{p.sku}</td><td><span className="category-tag">{p.category}</span></td><td>{money(p.cost)}</td><td>{money(p.price)}</td><td><b>{p.stock}</b><span className="muted"> 件</span></td><td>{p.stock === 0 ? <span className="stock-badge danger">缺货</span> : p.stock <= p.minStock ? <span className="stock-badge warning">库存偏低</span> : <span className="stock-badge good">库存充足</span>}</td><td><div className="adjust-actions"><button onClick={()=>adjustStock(p.id,-1)} aria-label="减少库存" disabled={saving}>−</button><button onClick={()=>adjustStock(p.id,1)} aria-label="增加库存" disabled={saving}>+</button><button onClick={()=>editProduct(p)} aria-label="编辑商品" disabled={saving}><Pencil size={13}/></button><button onClick={()=>archiveProduct(p)} aria-label="停用商品" disabled={saving}><Archive size={13}/></button></div></td></tr>)}</tbody></table>{filtered.length===0 && <div className="empty-state">没有找到匹配的商品</div>}</div>
             <div className="panel-footer">共 {filtered.length} 条商品记录 <span>库存调整会写入云端库存流水。</span></div>
           </section>}
 
@@ -262,7 +284,7 @@ export default function Home() {
         </div>
       </section>
 
-      {showProduct && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowProduct(false);}}><section className="modal"><div className="modal-head"><div><h2>新增商品</h2><p>填写商品基本信息，建立库存档案。</p></div><button className="icon-button" onClick={()=>setShowProduct(false)} aria-label="关闭"><X/></button></div><form onSubmit={addProduct}><div className="form-grid"><label>商品名称<input required value={productForm.name} onChange={e=>setProductForm({...productForm,name:e.target.value})} placeholder="例如：无线键盘"/></label><label>商品编号<input required value={productForm.sku} onChange={e=>setProductForm({...productForm,sku:e.target.value})} placeholder="例如：SKU-1007"/></label><label>商品分类<select value={productForm.category} onChange={e=>setProductForm({...productForm,category:e.target.value})}><option>数码配件</option><option>生活用品</option><option>家居用品</option><option>食品饮料</option><option>其他</option></select></label><label>成本价（元）<input type="number" min="0" step="0.01" value={productForm.cost} onChange={e=>setProductForm({...productForm,cost:e.target.value})}/></label><label>销售价（元）<input type="number" min="0" step="0.01" value={productForm.price} onChange={e=>setProductForm({...productForm,price:e.target.value})}/></label><label>初始库存<input type="number" min="0" step="1" value={productForm.stock} onChange={e=>setProductForm({...productForm,stock:e.target.value})}/></label><label>库存预警值<input type="number" min="0" step="1" value={productForm.minStock} onChange={e=>setProductForm({...productForm,minStock:e.target.value})}/></label></div>{error && <p className="form-error">{error}</p>}<div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={()=>setShowProduct(false)}>取消</button><button type="submit" className="btn btn-primary" disabled={saving}><Plus size={16}/> {saving ? "正在保存…" : "保存商品"}</button></div></form></section></div>}
+      {showProduct && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowProduct(false);}}><section className="modal"><div className="modal-head"><div><h2>{editingProduct ? "编辑商品" : "新增商品"}</h2><p>{editingProduct ? "修改商品档案；库存数量请通过库存业务调整。" : "填写商品基本信息，建立库存档案。"}</p></div><button className="icon-button" onClick={()=>setShowProduct(false)} aria-label="关闭"><X/></button></div><form onSubmit={addProduct}><div className="form-grid"><label>商品名称<input required value={productForm.name} onChange={e=>setProductForm({...productForm,name:e.target.value})} placeholder="例如：无线键盘"/></label><label>商品编号<input required value={productForm.sku} onChange={e=>setProductForm({...productForm,sku:e.target.value})} placeholder="例如：SKU-1007"/></label><label>商品分类<select value={productForm.category} onChange={e=>setProductForm({...productForm,category:e.target.value})}><option>数码配件</option><option>生活用品</option><option>家居用品</option><option>食品饮料</option><option>其他</option></select></label><label>成本价（元）<input type="number" min="0" step="0.01" value={productForm.cost} onChange={e=>setProductForm({...productForm,cost:e.target.value})}/></label><label>销售价（元）<input type="number" min="0" step="0.01" value={productForm.price} onChange={e=>setProductForm({...productForm,price:e.target.value})}/></label><label>{editingProduct ? "当前库存（不可直接修改）" : "初始库存"}<input type="number" min="0" step="1" disabled={!!editingProduct} value={productForm.stock} onChange={e=>setProductForm({...productForm,stock:e.target.value})}/></label><label>库存预警值<input type="number" min="0" step="1" value={productForm.minStock} onChange={e=>setProductForm({...productForm,minStock:e.target.value})}/></label></div>{error && <p className="form-error">{error}</p>}<div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={()=>{setShowProduct(false);setEditingProduct(null);}}>取消</button><button type="submit" className="btn btn-primary" disabled={saving}><Plus size={16}/> {saving ? "正在保存…" : editingProduct ? "保存修改" : "保存商品"}</button></div></form></section></div>}
 
       {transactionKind && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setTransactionKind(null);}}><section className="modal"><div className="modal-head"><div><h2>{transactionKind}</h2><p>{transactionKind==="采购入库"?"登记采购商品，系统将自动增加库存。":"登记销售商品，系统会检查库存并自动扣减。"}</p></div><button className="icon-button" onClick={()=>setTransactionKind(null)} aria-label="关闭"><X/></button></div><form onSubmit={saveTransaction}><div className="form-grid"><label className="full-field">选择商品<select required value={txForm.productId} onChange={e=>{const p=products.find(x=>String(x.id)===e.target.value);setTxForm({...txForm,productId:e.target.value,unitPrice:p?String(transactionKind==="采购入库"?p.cost:p.price):""});}}>{products.map(p=><option key={p.id} value={p.id}>{p.name}（库存 {p.stock} 件）</option>)}</select></label><label>数量（件）<input type="number" min="1" step="1" required value={txForm.quantity} onChange={e=>setTxForm({...txForm,quantity:e.target.value})}/></label><label>单价（元）<input type="number" min="0" step="0.01" required value={txForm.unitPrice} onChange={e=>setTxForm({...txForm,unitPrice:e.target.value})}/></label></div>{error && <p className="form-error">{error}</p>}<div className="transaction-total">本单金额 <b>{money(Math.max(0,Number(txForm.quantity)||0)*Math.max(0,Number(txForm.unitPrice)||0))}</b></div><div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={()=>setTransactionKind(null)}>取消</button><button type="submit" className="btn btn-primary" disabled={saving}>{saving ? "正在提交…" : `确认${transactionKind}`}</button></div></form></section></div>}
     </main>
